@@ -95,6 +95,39 @@ typedef struct {
     uint64_t document_access_iteration;
 } esp_aliro_verified_access_document_t;
 
+enum {
+    ESP_ALIRO_CAPABILITY_SECURE = 1u << 0,
+    ESP_ALIRO_CAPABILITY_UNSECURE = 1u << 1,
+    ESP_ALIRO_CAPABILITY_TOGGLE_SECURE_OR_UNSECURE = 1u << 2,
+    ESP_ALIRO_CAPABILITY_MOMENTARY_UNSECURE = 1u << 3,
+    ESP_ALIRO_CAPABILITY_EXTENDED_MOMENTARY_UNSECURE = 1u << 4,
+    ESP_ALIRO_CAPABILITY_PAYMENT = 1u << 5,
+    ESP_ALIRO_ACCESS_EXTENSION_CRITICAL = 1u << 0,
+};
+
+/** AccessData in the supported profile; zero counts and id_size mean absent fields. */
+typedef struct {
+    uint8_t version;
+    const uint8_t *id; /**< Borrowed ID, or NULL when absent. */
+    size_t id_size;
+    /** Nonzero capability masks, one per AccessRule. Rules remain separate alternatives. */
+    uint16_t access_rule_capabilities[8];
+    uint8_t access_rule_count;
+    uint16_t reader_rule_ids[8];
+    uint8_t reader_rule_id_count;
+} esp_aliro_access_data_t;
+
+/** Decoded extension envelope; vendor payload bytes borrow the verified element buffer. */
+typedef struct {
+    bool is_access;
+    uint8_t criticality_flags; /**< Applicable only to access extensions; zero otherwise. */
+    uint32_t vendor_id;        /**< IEEE OUI/CID, at most 24 bits. */
+    uint64_t extension_id;
+    uint64_t version;
+    const uint8_t *payload;
+    size_t payload_size;
+} esp_aliro_access_extension_t;
+
 typedef struct {
     uint8_t vendor_id[3];
     const uint8_t *product_id;
@@ -151,6 +184,28 @@ typedef enum {
     ESP_ALIRO_CRYPTO_ENGINE_EXPEDITED = 0, /*!< Use the expedited crypto engine */
     ESP_ALIRO_CRYPTO_ENGINE_STEP_UP,       /*!< Use the step-up crypto engine */
 } esp_aliro_crypto_engine_type_t;
+
+/** Reader Status values from Aliro 1.0, Table 8-18. */
+typedef enum {
+    ESP_ALIRO_READER_STATUS_PUBLIC_KEY_NOT_FOUND = 0x0001,
+    ESP_ALIRO_READER_STATUS_PUBLIC_KEY_EXPIRED = 0x0002,
+    ESP_ALIRO_READER_STATUS_PUBLIC_KEY_NOT_TRUSTED = 0x0003,
+    ESP_ALIRO_READER_STATUS_INVALID_SIGNATURE = 0x0004,
+    ESP_ALIRO_READER_STATUS_INVALID_DATA_FORMAT = 0x0006,
+    ESP_ALIRO_READER_STATUS_INVALID_DATA_CONTENT = 0x0007,
+    ESP_ALIRO_READER_STATUS_STATUS_WORD_ERROR = 0x0020,
+    ESP_ALIRO_READER_STATUS_NO_KEY_SLOT = 0x0021,
+    ESP_ALIRO_READER_STATUS_NO_PUBLIC_KEY = 0x0022,
+    ESP_ALIRO_READER_STATUS_NO_SIGNATURE = 0x0023,
+    ESP_ALIRO_READER_STATUS_INVALID_ACCESS_RIGHTS = 0x0025,
+    ESP_ALIRO_READER_STATUS_HARDWARE_ISSUE = 0x0026,
+    ESP_ALIRO_READER_STATUS_SECURED = 0x0100,
+    ESP_ALIRO_READER_STATUS_UNSECURED = 0x0101,
+    ESP_ALIRO_READER_STATUS_STUCK = 0x0102,
+    ESP_ALIRO_READER_STATUS_SECURING = 0x0180,
+    ESP_ALIRO_READER_STATUS_UNSECURING = 0x0181,
+    ESP_ALIRO_READER_STATUS_UNKNOWN = 0x0182,
+} esp_aliro_reader_status_t;
 
 typedef struct {
     uint16_t offset; /*!< Mailbox read offset */
