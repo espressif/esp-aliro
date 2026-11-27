@@ -12,11 +12,11 @@ build_aliro_reader:
       - IDF_IMAGE: idf-v5.4
         IDF_VERSION: v5.4.4
       - IDF_IMAGE: idf-v5.5
-        IDF_VERSION: v5.5.5
+        IDF_VERSION: v5.5.6
       - IDF_IMAGE: idf-v6.0
         IDF_VERSION: v6.0.3
       - IDF_IMAGE: idf-v6.1
-        IDF_VERSION: v6.1
+        IDF_VERSION: v6.1.1
   before_script: |
     python .gitlab/ci/setup_idf.py --version "$IDF_VERSION"
     source "$IDF_PATH/export.sh"

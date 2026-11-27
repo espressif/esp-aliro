@@ -12,6 +12,7 @@
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <inttypes.h>
 #include <sdkconfig.h>
 
 static const char *TAG = "m5nfc";
@@ -88,7 +89,7 @@ bool m5nfc_activate(void)
 
     esp_err_t err = st25r3916_field(true);
     if (err != ESP_OK) {
-        ESP_LOGW(TAG, "RF field activation failed: %s", esp_err_to_name(err));
+        ESP_LOGW(TAG, "RF field activation failed: 0x%" PRIx32, (uint32_t)err);
         m5nfc_deactivate();
         return false;
     }
@@ -97,7 +98,7 @@ bool m5nfc_activate(void)
     if (err != ESP_OK) {
         // No WUPA response is the normal no-card case, not a warning.
         if (err != ESP_ERR_NOT_FOUND && err != ESP_ERR_NOT_SUPPORTED) {
-            ESP_LOGW(TAG, "NFC-A selection failed: %s", esp_err_to_name(err));
+            ESP_LOGW(TAG, "NFC-A selection failed: 0x%" PRIx32, (uint32_t)err);
         }
         m5nfc_deactivate();
         return false;
@@ -105,7 +106,7 @@ bool m5nfc_activate(void)
 
     err = iso_dep_activate(&s_session, CONFIG_ST25R3916_TRANSCEIVE_TIMEOUT_MS);
     if (err != ESP_OK) {
-        ESP_LOGW(TAG, "ISO-DEP activation failed: %s", esp_err_to_name(err));
+        ESP_LOGW(TAG, "ISO-DEP activation failed: 0x%" PRIx32, (uint32_t)err);
         m5nfc_deactivate();
         return false;
     }
@@ -133,7 +134,7 @@ void m5nfc_deactivate(void)
 
     esp_err_t err = st25r3916_field(false);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "failed to disable RF field: %s", esp_err_to_name(err));
+        ESP_LOGE(TAG, "failed to disable RF field: 0x%" PRIx32, (uint32_t)err);
     }
 }
 

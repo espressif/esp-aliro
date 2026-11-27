@@ -33,7 +33,9 @@ extern "C" {
  *
  * authorize identity and any required documents
  * if authorized: check(commit_fast_transaction(session))
- * report the access outcome using EXCHANGE; delete session
+ * check(finish(session, exchange, engine, status))
+ *   any Aliro status closes the session and destroys its keys
+ * delete session
  * @endcode
  */
 
@@ -385,24 +387,37 @@ esp_err_t esp_aliro_session_continue_standard(esp_aliro_session_handle_t handle,
 esp_err_t esp_aliro_session_commit_fast_transaction(esp_aliro_session_handle_t handle);
 
 /**
- * @brief Run an exchange transaction without mailbox requests.
+ * @brief Report the final Reader Status without mailbox requests and close the transaction.
+ *
+ * The application must supply the actual outcome or Reader state; there is no default status.
+ * A pending SDK authentication rejection takes precedence over the supplied status and is sent
+ * using the expedited engine. Successful delivery of any status closes the session and destroys
+ * its session keys. Protocol completion does not grant access or change the physical Reader state.
+ *
+ * This is the only call that ends a transaction. esp_aliro_session_run_exchange_with_mailbox()
+ * and esp_aliro_session_run_envelope() never do.
  *
  * @param[in] handle Session handle
  * @param[in] msg_exchange_cb Callback used to exchange APDU messages with the user device
  * @param[in] crypto_engine_type Crypto engine to use for the exchange
+ * @param[in] reader_status Final Reader Status from Aliro 1.0, Table 8-18; reserved values are rejected
  *
  * @return
- *      - ESP_OK on success
+ *      - ESP_OK on protocol completion, including delivery of an access denial
  *      - ESP_ERR_INVALID_ARG if any argument is invalid
  *      - ESP_ERR_INVALID_STATE if the session is not ready for exchange
  *      - Other esp_err_t values from transaction processing or transport
  */
-esp_err_t esp_aliro_session_run_exchange(esp_aliro_session_handle_t handle,
-                                         esp_aliro_message_exchange_cb_t msg_exchange_cb,
-                                         esp_aliro_crypto_engine_type_t crypto_engine_type);
+esp_err_t esp_aliro_session_finish(esp_aliro_session_handle_t handle, esp_aliro_message_exchange_cb_t msg_exchange_cb,
+                                   esp_aliro_crypto_engine_type_t crypto_engine_type,
+                                   esp_aliro_reader_status_t reader_status);
 
 /**
  * @brief Run an exchange transaction with mailbox requests.
+ *
+ * This exchange sends no Reader Status and does not close the transaction. Finish with
+ * esp_aliro_session_finish() to report the final outcome. A pending SDK rejection makes this call
+ * return ESP_ERR_INVALID_STATE, because payload traffic cannot deliver it.
  *
  * @param[in] handle Session handle
  * @param[in] msg_exchange_cb Callback used to exchange APDU messages with the user device
