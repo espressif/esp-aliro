@@ -11,6 +11,7 @@
 #include <esp_aliro_utils.h>
 #include <esp_check.h>
 #include <esp_log.h>
+#include <inttypes.h>
 #include <mbedtls/constant_time.h>
 #include <sdkconfig.h>
 #include <stdlib.h>
@@ -104,9 +105,11 @@ static esp_err_t evaluate_reader_rule(const uint8_t *encoded, size_t size)
 }
 
 esp_err_t access_document_authorize(esp_aliro_session_handle_t session, esp_aliro_message_exchange_cb_t exchange,
-                                    const esp_aliro_expedited_result_t *authentication)
+                                    const esp_aliro_expedited_result_t *authentication,
+                                    esp_aliro_reader_status_t *out_rejection_status)
 {
     ESP_RETURN_ON_FALSE(authentication, ESP_ERR_INVALID_ARG, k_tag, "missing authentication result");
+    esp_aliro_reader_status_t rejection_status = ESP_ALIRO_READER_STATUS_UNKNOWN;
     esp_aliro_document_verification_params_t params = {
         .trusted_issuer_public_key = s_issuer,
         .trusted_issuer_public_key_size = sizeof(s_issuer),
@@ -131,8 +134,8 @@ esp_err_t access_document_authorize(esp_aliro_session_handle_t session, esp_alir
     if (ret != ESP_OK) {
         if (ret == ESP_ERR_INVALID_SIZE) {
             if (response_size > response_capacity) {
-                ESP_LOGW(k_tag, "Decrypted ENVELOPE exceeds %u-byte output capacity (need %u)",
-                         (unsigned)response_capacity, (unsigned)response_size);
+                ESP_LOGW(k_tag, "Decrypted ENVELOPE exceeds %zu-byte output capacity (need %zu)", response_capacity,
+                         response_size);
             } else {
                 ESP_LOGW(k_tag, "ENVELOPE size check failed; required output size was not reported");
             }
@@ -140,13 +143,25 @@ esp_err_t access_document_authorize(esp_aliro_session_handle_t session, esp_alir
         goto cleanup;
     }
     esp_aliro_access_document_t document;
-    ESP_GOTO_ON_ERROR(esp_aliro_utils_access_document_parse(response, response_size, &document), cleanup, k_tag,
-                      "invalid document response");
+    ret = esp_aliro_utils_access_document_parse(response, response_size, &document);
+    if (ret != ESP_OK) {
+        if (ret == ESP_ERR_INVALID_RESPONSE) {
+            rejection_status = ESP_ALIRO_READER_STATUS_INVALID_DATA_FORMAT;
+        }
+        ESP_LOGE(k_tag, "Invalid document response: 0x%" PRIx32, (uint32_t)ret);
+        goto cleanup;
+    }
     esp_aliro_verified_access_document_t verified;
-    ESP_GOTO_ON_ERROR(esp_aliro_utils_access_document_verify(&document, k_actuator_fixture.document_element,
-                                                             k_actuator_fixture.document_element_size, &params,
-                                                             &verified),
-                      cleanup, k_tag, "document verification failed");
+    ret = esp_aliro_utils_access_document_verify(&document, k_actuator_fixture.document_element,
+                                                 k_actuator_fixture.document_element_size, &params, &verified);
+    if (ret != ESP_OK) {
+        /* The SDK uses one error for trust, signature, structure and validity failures. */
+        if (ret == ESP_ERR_INVALID_RESPONSE) {
+            rejection_status = ESP_ALIRO_READER_STATUS_INVALID_ACCESS_RIGHTS;
+        }
+        ESP_LOGE(k_tag, "Document verification failed: 0x%" PRIx32, (uint32_t)ret);
+        goto cleanup;
+    }
     /* Issuer high-water marks only increase, including when the reader rule denies access. */
     if (verified.has_document_access_iteration && verified.document_access_iteration > s_issuer_access_iteration) {
         s_issuer_access_iteration = verified.document_access_iteration;
@@ -155,23 +170,34 @@ esp_err_t access_document_authorize(esp_aliro_session_handle_t session, esp_alir
         mbedtls_ct_memcmp(authentication->credential_signed_timestamp, verified.signed_timestamp,
                           sizeof(verified.signed_timestamp)) != 0) {
         ret = ESP_ERR_INVALID_RESPONSE;
+        rejection_status = ESP_ALIRO_READER_STATUS_INVALID_DATA_CONTENT;
         goto cleanup;
     }
     /* This demo profile does not support time-based AccessRules. Never downgrade to an allowlist. */
     if (verified.time_verification_required) {
         ret = ESP_ERR_NOT_SUPPORTED;
+        rejection_status = ESP_ALIRO_READER_STATUS_INVALID_ACCESS_RIGHTS;
         goto cleanup;
     }
-    ESP_GOTO_ON_ERROR(evaluate_reader_rule(verified.encoded_element, verified.encoded_element_size), cleanup, k_tag,
-                      "reader rule denied access");
+    ret = evaluate_reader_rule(verified.encoded_element, verified.encoded_element_size);
+    if (ret != ESP_OK) {
+        if (ret == ESP_ERR_INVALID_RESPONSE || ret == ESP_ERR_NOT_SUPPORTED) {
+            rejection_status = ESP_ALIRO_READER_STATUS_INVALID_ACCESS_RIGHTS;
+        }
+        ESP_LOGE(k_tag, "Reader rule denied access: 0x%" PRIx32, (uint32_t)ret);
+        goto cleanup;
+    }
     /* Copy authenticated metadata, never a borrowed CBOR view or the issuer high-water mark. */
     s_cached_document_iteration = verified.has_document_access_iteration ? verified.document_access_iteration : 0;
     memcpy(s_cached_signed_timestamp, verified.signed_timestamp, sizeof(s_cached_signed_timestamp));
     memcpy(s_cached_valid_from, verified.valid_from, sizeof(s_cached_valid_from));
     memcpy(s_cached_valid_until, verified.valid_until, sizeof(s_cached_valid_until));
     s_has_cached_document = true;
-    ESP_LOGI(k_tag, "Reader rule %u permits access", (unsigned)k_actuator_fixture.document_reader_rule_id);
+    ESP_LOGI(k_tag, "Reader rule %" PRIu16 " permits access", k_actuator_fixture.document_reader_rule_id);
 cleanup:
     free(response);
+    if (out_rejection_status && rejection_status != ESP_ALIRO_READER_STATUS_UNKNOWN) {
+        *out_rejection_status = rejection_status;
+    }
     return ret;
 }
